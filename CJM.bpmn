@@ -1,0 +1,531 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="Definitions_ZoologyListingModeration" targetNamespace="http://zoology.market/bpmn" exporter="Zoology market" exporterVersion="2.0">
+  <bpmn:process id="Process_AnimalListingModeration" name="Модерация объявления о продаже животного" isExecutable="false">
+    <bpmn:documentation>Что происходит с объявлением о продаже животного после того, как заводчик нажал «Опубликовать». Платформа регистрирует заявку и параллельно прогоняет шесть автопроверок — цену, описание, фотографии, вид животного, признаки мошенничества и ветпаспорт через МИС ветклиники. Итоги собираются в отчёт с замечаниями и один вердикт: замечаний нет — публикация, критичное нарушение — отказ, только спорные — ручной разбор модератором. Модератор может одобрить объявление, отклонить его или вернуть заводчику на доработку; на доработку отводится 7 дней, после чего заявка закрывается.</bpmn:documentation>
+    <bpmn:laneSet id="LaneSet_Zoology">
+      <bpmn:lane id="Lane_Platform" name="Платформа «Зоология» (автопроверки)">
+        <bpmn:flowNodeRef>Task_Queue</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gw_StartChecks</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_CheckPrice</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_CheckText</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_CheckPhoto</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_CheckSpecies</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_CheckFraud</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_CheckCertificate</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Err_VetUnavailable</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gw_ChecksDone</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_BuildVerdict</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gw_Verdict</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_Publish</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>End_Published</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_Refuse</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>End_Refused</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="Lane_Moderator" name="Модератор">
+        <bpmn:flowNodeRef>Task_Review</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gw_ReviewDecision</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="Lane_Breeder" name="Заводчик">
+        <bpmn:flowNodeRef>Start_Submission</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_Rework</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Timer_Rework</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>End_Expired</bpmn:flowNodeRef>
+      </bpmn:lane>
+    </bpmn:laneSet>
+    <bpmn:startEvent id="Start_Submission" name="Объявление отправлено на проверку">
+      <bpmn:documentation>Точка входа: заводчик заполнил карточку животного (вид, порода, цена, описание, фотографии) и нажал «Опубликовать». Дальше процесс ведёт платформа.</bpmn:documentation>
+      <bpmn:outgoing>Flow_Submit</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:serviceTask id="Task_Queue" name="Зарегистрировать заявку в очереди модерации">
+      <bpmn:documentation>Заявке присваивается номер, фиксируются автор, время подачи и версия карточки, статус меняется на «на проверке». Сюда же возвращается объявление после доработки — уже с новой версией, чтобы история правок сохранялась.</bpmn:documentation>
+      <bpmn:incoming>Flow_Submit</bpmn:incoming>
+      <bpmn:incoming>Flow_Resubmit</bpmn:incoming>
+      <bpmn:outgoing>Flow_ToChecks</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:parallelGateway id="Gw_StartChecks" name="Запустить автопроверки">
+      <bpmn:documentation>Шесть проверок не зависят друг от друга, поэтому идут одновременно: так отказ по одной не тормозит остальные, а отчёт получается полным.</bpmn:documentation>
+      <bpmn:incoming>Flow_ToChecks</bpmn:incoming>
+      <bpmn:outgoing>Flow_Price</bpmn:outgoing>
+      <bpmn:outgoing>Flow_Text</bpmn:outgoing>
+      <bpmn:outgoing>Flow_Photo</bpmn:outgoing>
+      <bpmn:outgoing>Flow_Species</bpmn:outgoing>
+      <bpmn:outgoing>Flow_Fraud</bpmn:outgoing>
+      <bpmn:outgoing>Flow_Certificate</bpmn:outgoing>
+    </bpmn:parallelGateway>
+    <bpmn:serviceTask id="Task_CheckPrice" name="Проверка цены">
+      <bpmn:documentation>CHK-01. Цена должна быть больше нуля и попадать в коридор, рассчитанный по породе и региону. Отклонение вниз больше половины — замечание «спорно» (похоже на приманку), нулевая или отрицательная цена — критичная ошибка.</bpmn:documentation>
+      <bpmn:incoming>Flow_Price</bpmn:incoming>
+      <bpmn:outgoing>Flow_Price_Done</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:serviceTask id="Task_CheckText" name="Проверка описания">
+      <bpmn:documentation>CHK-02. Прогон описания по словарю нецензурной лексики и стоп-листу запрещённых формулировок. Отдельно ищутся телефоны, мессенджеры и ссылки: торговать вне площадки нельзя. Мат и попытка увести сделку — критично, орфографические ошибки — замечание.</bpmn:documentation>
+      <bpmn:incoming>Flow_Text</bpmn:incoming>
+      <bpmn:outgoing>Flow_Text_Done</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:serviceTask id="Task_CheckPhoto" name="Проверка фотографий">
+      <bpmn:documentation>CHK-03. Минимум три снимка, разрешение не ниже 800 по короткой стороне, животное распознано на кадре. По хешу проверяем, что фото не взято из чужого объявления. Мало фото или явно не то животное — замечание или критичная ошибка.</bpmn:documentation>
+      <bpmn:incoming>Flow_Photo</bpmn:incoming>
+      <bpmn:outgoing>Flow_Photo_Done</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:serviceTask id="Task_CheckSpecies" name="Проверка вида животного">
+      <bpmn:documentation>CHK-04. Площадка торгует только кошками и собаками. Вид и порода сверяются со справочником, а заявленный вид — с тем, что видно на фотографии. Любой другой вид или подмена вида на кадре — критичная ошибка.</bpmn:documentation>
+      <bpmn:incoming>Flow_Species</bpmn:incoming>
+      <bpmn:outgoing>Flow_Species_Done</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:serviceTask id="Task_CheckFraud" name="Проверка на мошенничество">
+      <bpmn:documentation>CHK-05. Скоринг по возрасту аккаунта, жалобам покупателей, дублям объявлений и телефонов, просьбам перевести предоплату вне площадки. Высокий балл — критично, средний — замечание для модератора.</bpmn:documentation>
+      <bpmn:incoming>Flow_Fraud</bpmn:incoming>
+      <bpmn:outgoing>Flow_Fraud_Done</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:serviceTask id="Task_CheckCertificate" name="Проверка ветпаспорта через МИС">
+      <bpmn:documentation>CHK-06. Запрос в медицинскую систему клиники-партнёра по номеру паспорта: есть ли запись, совпадают ли порода и возраст, актуальна ли вакцинация. Паспорта нет — замечание, а не отказ. Если МИС не ответила за 10 секунд, срабатывает ошибка таймаута и объявление уходит на ручной разбор.</bpmn:documentation>
+      <bpmn:incoming>Flow_Certificate</bpmn:incoming>
+      <bpmn:outgoing>Flow_Certificate_Done</bpmn:outgoing>
+      <bpmn:property id="In_VetMIS" />
+      <bpmn:dataInputAssociation id="DataIn_VetMIS">
+        <bpmn:sourceRef>DataStore_VetMIS</bpmn:sourceRef>
+        <bpmn:targetRef>In_VetMIS</bpmn:targetRef>
+      </bpmn:dataInputAssociation>
+    </bpmn:serviceTask>
+    <bpmn:parallelGateway id="Gw_ChecksDone" name="Автопроверки завершены">
+      <bpmn:incoming>Flow_Price_Done</bpmn:incoming>
+      <bpmn:incoming>Flow_Text_Done</bpmn:incoming>
+      <bpmn:incoming>Flow_Photo_Done</bpmn:incoming>
+      <bpmn:incoming>Flow_Species_Done</bpmn:incoming>
+      <bpmn:incoming>Flow_Fraud_Done</bpmn:incoming>
+      <bpmn:incoming>Flow_Certificate_Done</bpmn:incoming>
+      <bpmn:incoming>Flow_VetTimeout</bpmn:incoming>
+      <bpmn:outgoing>Flow_Build</bpmn:outgoing>
+    </bpmn:parallelGateway>
+    <bpmn:scriptTask id="Task_BuildVerdict" name="Сформировать вердикт и отчёт" scriptFormat="javascript">
+      <bpmn:documentation>Скрипт собирает ответы шести проверок в один отчёт: список замечаний с уровнем важности, ссылку на нарушенное правило и рекомендацию для модератора. Вердикт выбирается по худшему замечанию: есть критичное — отказ, есть спорное — ручной разбор, замечаний нет — публикация.</bpmn:documentation>
+      <bpmn:incoming>Flow_Build</bpmn:incoming>
+      <bpmn:outgoing>Flow_ToVerdict</bpmn:outgoing>
+      <bpmn:script>const hasCritical = checks.some(function (c) { return c.severity === 'critical'; });
+const hasWarning = checks.some(function (c) { return c.severity === 'warning'; });
+verdict = hasCritical ? 'critical' : (hasWarning ? 'disputed' : 'passed');
+report = { verdict: verdict, findings: checks };</bpmn:script>
+      <bpmn:dataOutputAssociation id="DataOut_Report">
+        <bpmn:targetRef>DataObjectRef_Report</bpmn:targetRef>
+      </bpmn:dataOutputAssociation>
+    </bpmn:scriptTask>
+    <bpmn:exclusiveGateway id="Gw_Verdict" name="Вердикт?" default="Flow_Disputed">
+      <bpmn:documentation>Развилка по итогам автопроверок. Спорные замечания отправляются модератору — робот не решает такие вопросы сам.</bpmn:documentation>
+      <bpmn:incoming>Flow_ToVerdict</bpmn:incoming>
+      <bpmn:outgoing>Flow_Passed</bpmn:outgoing>
+      <bpmn:outgoing>Flow_Critical</bpmn:outgoing>
+      <bpmn:outgoing>Flow_Disputed</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:serviceTask id="Task_Publish" name="Опубликовать и уведомить заводчика">
+      <bpmn:documentation>Карточка получает статус «опубликовано», попадает в каталог и в поиск, заводчику уходит push и письмо со ссылкой на объявление. Если объявление одобрил модератор, в карточке сохраняется, кто и когда снял замечания.</bpmn:documentation>
+      <bpmn:incoming>Flow_Passed</bpmn:incoming>
+      <bpmn:incoming>Flow_Approve</bpmn:incoming>
+      <bpmn:outgoing>Flow_Published</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:endEvent id="End_Published" name="Объявление в каталоге">
+      <bpmn:incoming>Flow_Published</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:serviceTask id="Task_Refuse" name="Отклонить и объяснить причину">
+      <bpmn:documentation>Статус «отклонено». Заводчик получает не сухое «нет», а перечень нарушенных правил со ссылками на пункты регламента — так он сможет исправить объявление и подать заново.</bpmn:documentation>
+      <bpmn:incoming>Flow_Critical</bpmn:incoming>
+      <bpmn:incoming>Flow_Reject</bpmn:incoming>
+      <bpmn:outgoing>Flow_Refused</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:endEvent id="End_Refused" name="Заявка отклонена">
+      <bpmn:incoming>Flow_Refused</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:userTask id="Task_Review" name="Разобрать замечания вручную">
+      <bpmn:documentation>Модератор открывает отчёт проверок и смотрит карточку глазами: достоверность фото, адекватность цены, репутация заводчика. Норматив — не больше 24 часов с момента попадания в очередь спорных.</bpmn:documentation>
+      <bpmn:incoming>Flow_Disputed</bpmn:incoming>
+      <bpmn:outgoing>Flow_ToDecision</bpmn:outgoing>
+      <bpmn:property id="In_Report" />
+      <bpmn:dataInputAssociation id="DataIn_Report">
+        <bpmn:sourceRef>DataObjectRef_Report</bpmn:sourceRef>
+        <bpmn:targetRef>In_Report</bpmn:targetRef>
+      </bpmn:dataInputAssociation>
+    </bpmn:userTask>
+    <bpmn:exclusiveGateway id="Gw_ReviewDecision" name="Решение модератора?" default="Flow_Rework">
+      <bpmn:documentation>Три исхода. Одобрить — если замечания снимаются на месте. Отклонить — если нарушение подтвердилось. Вернуть на доработку — если заводчик может исправить сам.</bpmn:documentation>
+      <bpmn:incoming>Flow_ToDecision</bpmn:incoming>
+      <bpmn:outgoing>Flow_Approve</bpmn:outgoing>
+      <bpmn:outgoing>Flow_Reject</bpmn:outgoing>
+      <bpmn:outgoing>Flow_Rework</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:userTask id="Task_Rework" name="Доработать объявление">
+      <bpmn:documentation>Заводчик получает список замечаний и 7 дней на правки: заменить фото, поправить текст, уточнить цену, приложить ветпаспорт. Сохранённая правка отправляет карточку на повторную проверку — с первой проверки, а не с середины.</bpmn:documentation>
+      <bpmn:incoming>Flow_Rework</bpmn:incoming>
+      <bpmn:outgoing>Flow_Resubmit</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:boundaryEvent id="Timer_Rework" name="7 дней на доработку" attachedToRef="Task_Rework" cancelActivity="true">
+      <bpmn:documentation>Прерывающий таймер: ровно через 7 дней задача доработки закрывается, заявка получает статус «истёк срок доработки», карточка в каталог не попадает.</bpmn:documentation>
+      <bpmn:outgoing>Flow_Expired</bpmn:outgoing>
+      <bpmn:timerEventDefinition id="TimerDef_Rework">
+        <bpmn:timeDuration xsi:type="bpmn:tFormalExpression">P7D</bpmn:timeDuration>
+      </bpmn:timerEventDefinition>
+    </bpmn:boundaryEvent>
+    <bpmn:boundaryEvent id="Err_VetUnavailable" name="МИС не ответила" attachedToRef="Task_CheckCertificate" cancelActivity="true">
+      <bpmn:documentation>Ошибка интеграции: клиника не отвечает или паспорт не найден в системе. Проверка не блокирует процесс — замечание попадает в отчёт как «спорное», объявление уходит на ручной разбор.</bpmn:documentation>
+      <bpmn:outgoing>Flow_VetTimeout</bpmn:outgoing>
+      <bpmn:errorEventDefinition id="ErrorDef_VetUnavailable" errorRef="Error_VetTimeout" />
+    </bpmn:boundaryEvent>
+    <bpmn:endEvent id="End_Expired" name="Доработка не выполнена">
+      <bpmn:documentation>Заявка закрыта по таймауту, карточка не опубликована. Заводчик может подать объявление заново как новое.</bpmn:documentation>
+      <bpmn:incoming>Flow_Expired</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:dataObjectReference id="DataObjectRef_Report" name="Отчёт проверок" dataObjectRef="DataObject_Report" />
+    <bpmn:dataObject id="DataObject_Report" />
+    <bpmn:dataStoreReference id="DataStore_VetMIS" name="МИС ветклиники" />
+    <bpmn:sequenceFlow id="Flow_Submit" sourceRef="Start_Submission" targetRef="Task_Queue" />
+    <bpmn:sequenceFlow id="Flow_ToChecks" sourceRef="Task_Queue" targetRef="Gw_StartChecks" />
+    <bpmn:sequenceFlow id="Flow_Price" sourceRef="Gw_StartChecks" targetRef="Task_CheckPrice" />
+    <bpmn:sequenceFlow id="Flow_Text" sourceRef="Gw_StartChecks" targetRef="Task_CheckText" />
+    <bpmn:sequenceFlow id="Flow_Photo" sourceRef="Gw_StartChecks" targetRef="Task_CheckPhoto" />
+    <bpmn:sequenceFlow id="Flow_Species" sourceRef="Gw_StartChecks" targetRef="Task_CheckSpecies" />
+    <bpmn:sequenceFlow id="Flow_Fraud" sourceRef="Gw_StartChecks" targetRef="Task_CheckFraud" />
+    <bpmn:sequenceFlow id="Flow_Certificate" sourceRef="Gw_StartChecks" targetRef="Task_CheckCertificate" />
+    <bpmn:sequenceFlow id="Flow_Price_Done" sourceRef="Task_CheckPrice" targetRef="Gw_ChecksDone" />
+    <bpmn:sequenceFlow id="Flow_Text_Done" sourceRef="Task_CheckText" targetRef="Gw_ChecksDone" />
+    <bpmn:sequenceFlow id="Flow_Photo_Done" sourceRef="Task_CheckPhoto" targetRef="Gw_ChecksDone" />
+    <bpmn:sequenceFlow id="Flow_Species_Done" sourceRef="Task_CheckSpecies" targetRef="Gw_ChecksDone" />
+    <bpmn:sequenceFlow id="Flow_Fraud_Done" sourceRef="Task_CheckFraud" targetRef="Gw_ChecksDone" />
+    <bpmn:sequenceFlow id="Flow_Certificate_Done" sourceRef="Task_CheckCertificate" targetRef="Gw_ChecksDone" />
+    <bpmn:sequenceFlow id="Flow_VetTimeout" name="Ошибка интеграции" sourceRef="Err_VetUnavailable" targetRef="Gw_ChecksDone" />
+    <bpmn:sequenceFlow id="Flow_Build" sourceRef="Gw_ChecksDone" targetRef="Task_BuildVerdict" />
+    <bpmn:sequenceFlow id="Flow_ToVerdict" sourceRef="Task_BuildVerdict" targetRef="Gw_Verdict" />
+    <bpmn:sequenceFlow id="Flow_Passed" name="Замечаний нет" sourceRef="Gw_Verdict" targetRef="Task_Publish">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${verdict == 'passed'}</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_Critical" name="Критичное нарушение" sourceRef="Gw_Verdict" targetRef="Task_Refuse">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${verdict == 'critical'}</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_Disputed" name="Только спорные" sourceRef="Gw_Verdict" targetRef="Task_Review" />
+    <bpmn:sequenceFlow id="Flow_Published" sourceRef="Task_Publish" targetRef="End_Published" />
+    <bpmn:sequenceFlow id="Flow_Refused" sourceRef="Task_Refuse" targetRef="End_Refused" />
+    <bpmn:sequenceFlow id="Flow_ToDecision" sourceRef="Task_Review" targetRef="Gw_ReviewDecision" />
+    <bpmn:sequenceFlow id="Flow_Approve" name="Одобрить" sourceRef="Gw_ReviewDecision" targetRef="Task_Publish">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${reviewDecision == 'approve'}</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_Reject" name="Отклонить" sourceRef="Gw_ReviewDecision" targetRef="Task_Refuse">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${reviewDecision == 'reject'}</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_Rework" name="Вернуть на доработку" sourceRef="Gw_ReviewDecision" targetRef="Task_Rework" />
+    <bpmn:sequenceFlow id="Flow_Resubmit" name="Правки внесены" sourceRef="Task_Rework" targetRef="Task_Queue" />
+    <bpmn:sequenceFlow id="Flow_Expired" sourceRef="Timer_Rework" targetRef="End_Expired" />
+  </bpmn:process>
+  <bpmn:error id="Error_VetTimeout" name="VetMIS время ожидания истекло" errorCode="VET_MIS_TIMEOUT" />
+  <bpmndi:BPMNDiagram id="Diagram_ListingModeration">
+    <bpmndi:BPMNPlane id="Plane_ListingModeration" bpmnElement="Process_AnimalListingModeration">
+      <bpmndi:BPMNShape id="Lane_Platform_di" bpmnElement="Lane_Platform" isHorizontal="true">
+        <dc:Bounds x="160" y="40" width="1400" height="560" />
+        <bpmndi:BPMNLabel />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Lane_Moderator_di" bpmnElement="Lane_Moderator" isHorizontal="true">
+        <dc:Bounds x="160" y="600" width="1400" height="160" />
+        <bpmndi:BPMNLabel />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Lane_Breeder_di" bpmnElement="Lane_Breeder" isHorizontal="true">
+        <dc:Bounds x="160" y="760" width="1400" height="200" />
+        <bpmndi:BPMNLabel />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Start_Submission_di" bpmnElement="Start_Submission">
+        <dc:Bounds x="190" y="790" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="168" y="832" width="190" height="32" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_Queue_di" bpmnElement="Task_Queue">
+        <dc:Bounds x="250" y="243" width="160" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gw_StartChecks_di" bpmnElement="Gw_StartChecks" isMarkerVisible="true">
+        <dc:Bounds x="450" y="253" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="428" y="308" width="94" height="24" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_CheckPrice_di" bpmnElement="Task_CheckPrice">
+        <dc:Bounds x="550" y="70" width="180" height="56" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_CheckText_di" bpmnElement="Task_CheckText">
+        <dc:Bounds x="550" y="142" width="180" height="56" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_CheckPhoto_di" bpmnElement="Task_CheckPhoto">
+        <dc:Bounds x="550" y="214" width="180" height="56" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_CheckSpecies_di" bpmnElement="Task_CheckSpecies">
+        <dc:Bounds x="550" y="286" width="180" height="56" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_CheckFraud_di" bpmnElement="Task_CheckFraud">
+        <dc:Bounds x="550" y="358" width="180" height="56" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_CheckCertificate_di" bpmnElement="Task_CheckCertificate">
+        <dc:Bounds x="550" y="430" width="180" height="56" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Err_VetUnavailable_di" bpmnElement="Err_VetUnavailable">
+        <dc:Bounds x="622" y="468" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="664" y="474" width="108" height="24" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gw_ChecksDone_di" bpmnElement="Gw_ChecksDone" isMarkerVisible="true">
+        <dc:Bounds x="760" y="253" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="736" y="310" width="100" height="24" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_BuildVerdict_di" bpmnElement="Task_BuildVerdict">
+        <dc:Bounds x="860" y="243" width="180" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DataObjectRef_Report_di" bpmnElement="DataObjectRef_Report">
+        <dc:Bounds x="932" y="380" width="36" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="890" y="436" width="120" height="24" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gw_Verdict_di" bpmnElement="Gw_Verdict" isMarkerVisible="true">
+        <dc:Bounds x="1060" y="253" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1053" y="310" width="64" height="24" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_Publish_di" bpmnElement="Task_Publish">
+        <dc:Bounds x="1150" y="150" width="170" height="60" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_Published_di" bpmnElement="End_Published">
+        <dc:Bounds x="1350" y="162" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1322" y="204" width="94" height="24" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_Refuse_di" bpmnElement="Task_Refuse">
+        <dc:Bounds x="1150" y="280" width="170" height="60" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_Refused_di" bpmnElement="End_Refused">
+        <dc:Bounds x="1350" y="292" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1326" y="334" width="86" height="24" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_Review_di" bpmnElement="Task_Review">
+        <dc:Bounds x="520" y="645" width="200" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gw_ReviewDecision_di" bpmnElement="Gw_ReviewDecision" isMarkerVisible="true">
+        <dc:Bounds x="780" y="655" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="752" y="712" width="108" height="24" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_Rework_di" bpmnElement="Task_Rework">
+        <dc:Bounds x="300" y="820" width="160" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Timer_Rework_di" bpmnElement="Timer_Rework">
+        <dc:Bounds x="362" y="872" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="404" y="878" width="104" height="20" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_Expired_di" bpmnElement="End_Expired">
+        <dc:Bounds x="362" y="920" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="300" y="960" width="170" height="24" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DataStore_VetMIS_di" bpmnElement="DataStore_VetMIS">
+        <dc:Bounds x="560" y="500" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="536" y="556" width="98" height="24" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Flow_Submit_di" bpmnElement="Flow_Submit">
+        <di:waypoint x="208" y="790" />
+        <di:waypoint x="208" y="258" />
+        <di:waypoint x="250" y="258" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_ToChecks_di" bpmnElement="Flow_ToChecks">
+        <di:waypoint x="410" y="278" />
+        <di:waypoint x="450" y="278" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Price_di" bpmnElement="Flow_Price">
+        <di:waypoint x="500" y="278" />
+        <di:waypoint x="520" y="278" />
+        <di:waypoint x="520" y="98" />
+        <di:waypoint x="550" y="98" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Text_di" bpmnElement="Flow_Text">
+        <di:waypoint x="500" y="278" />
+        <di:waypoint x="520" y="278" />
+        <di:waypoint x="520" y="170" />
+        <di:waypoint x="550" y="170" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Photo_di" bpmnElement="Flow_Photo">
+        <di:waypoint x="500" y="278" />
+        <di:waypoint x="520" y="278" />
+        <di:waypoint x="520" y="242" />
+        <di:waypoint x="550" y="242" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Species_di" bpmnElement="Flow_Species">
+        <di:waypoint x="500" y="278" />
+        <di:waypoint x="520" y="278" />
+        <di:waypoint x="520" y="314" />
+        <di:waypoint x="550" y="314" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Fraud_di" bpmnElement="Flow_Fraud">
+        <di:waypoint x="500" y="278" />
+        <di:waypoint x="520" y="278" />
+        <di:waypoint x="520" y="386" />
+        <di:waypoint x="550" y="386" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Certificate_di" bpmnElement="Flow_Certificate">
+        <di:waypoint x="500" y="278" />
+        <di:waypoint x="520" y="278" />
+        <di:waypoint x="520" y="458" />
+        <di:waypoint x="550" y="458" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Price_Done_di" bpmnElement="Flow_Price_Done">
+        <di:waypoint x="730" y="98" />
+        <di:waypoint x="745" y="98" />
+        <di:waypoint x="745" y="278" />
+        <di:waypoint x="760" y="278" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Text_Done_di" bpmnElement="Flow_Text_Done">
+        <di:waypoint x="730" y="170" />
+        <di:waypoint x="745" y="170" />
+        <di:waypoint x="745" y="278" />
+        <di:waypoint x="760" y="278" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Photo_Done_di" bpmnElement="Flow_Photo_Done">
+        <di:waypoint x="730" y="242" />
+        <di:waypoint x="745" y="242" />
+        <di:waypoint x="745" y="278" />
+        <di:waypoint x="760" y="278" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Species_Done_di" bpmnElement="Flow_Species_Done">
+        <di:waypoint x="730" y="314" />
+        <di:waypoint x="745" y="314" />
+        <di:waypoint x="745" y="278" />
+        <di:waypoint x="760" y="278" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Fraud_Done_di" bpmnElement="Flow_Fraud_Done">
+        <di:waypoint x="730" y="386" />
+        <di:waypoint x="745" y="386" />
+        <di:waypoint x="745" y="278" />
+        <di:waypoint x="760" y="278" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Certificate_Done_di" bpmnElement="Flow_Certificate_Done">
+        <di:waypoint x="730" y="458" />
+        <di:waypoint x="745" y="458" />
+        <di:waypoint x="745" y="278" />
+        <di:waypoint x="760" y="278" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_VetTimeout_di" bpmnElement="Flow_VetTimeout">
+        <di:waypoint x="640" y="504" />
+        <di:waypoint x="640" y="540" />
+        <di:waypoint x="785" y="540" />
+        <di:waypoint x="785" y="303" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="660" y="548" width="118" height="24" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Build_di" bpmnElement="Flow_Build">
+        <di:waypoint x="810" y="278" />
+        <di:waypoint x="860" y="278" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_ToVerdict_di" bpmnElement="Flow_ToVerdict">
+        <di:waypoint x="1040" y="278" />
+        <di:waypoint x="1060" y="278" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Passed_di" bpmnElement="Flow_Passed">
+        <di:waypoint x="1085" y="253" />
+        <di:waypoint x="1085" y="165" />
+        <di:waypoint x="1150" y="165" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1044" y="190" width="106" height="24" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Critical_di" bpmnElement="Flow_Critical">
+        <di:waypoint x="1110" y="278" />
+        <di:waypoint x="1130" y="278" />
+        <di:waypoint x="1130" y="310" />
+        <di:waypoint x="1150" y="310" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1128" y="236" width="128" height="24" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Disputed_di" bpmnElement="Flow_Disputed">
+        <di:waypoint x="1085" y="303" />
+        <di:waypoint x="1085" y="560" />
+        <di:waypoint x="620" y="560" />
+        <di:waypoint x="620" y="645" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="896" y="566" width="104" height="24" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Published_di" bpmnElement="Flow_Published">
+        <di:waypoint x="1320" y="180" />
+        <di:waypoint x="1350" y="180" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Refused_di" bpmnElement="Flow_Refused">
+        <di:waypoint x="1320" y="310" />
+        <di:waypoint x="1350" y="310" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_ToDecision_di" bpmnElement="Flow_ToDecision">
+        <di:waypoint x="720" y="680" />
+        <di:waypoint x="780" y="680" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Approve_di" bpmnElement="Flow_Approve">
+        <di:waypoint x="805" y="655" />
+        <di:waypoint x="805" y="635" />
+        <di:waypoint x="845" y="635" />
+        <di:waypoint x="845" y="195" />
+        <di:waypoint x="1150" y="195" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="850" y="400" width="72" height="24" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Reject_di" bpmnElement="Flow_Reject">
+        <di:waypoint x="830" y="680" />
+        <di:waypoint x="1235" y="680" />
+        <di:waypoint x="1235" y="280" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1064" y="688" width="72" height="24" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Rework_di" bpmnElement="Flow_Rework">
+        <di:waypoint x="805" y="705" />
+        <di:waypoint x="805" y="855" />
+        <di:waypoint x="460" y="855" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="596" y="862" width="150" height="24" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Resubmit_di" bpmnElement="Flow_Resubmit">
+        <di:waypoint x="300" y="855" />
+        <di:waypoint x="240" y="855" />
+        <di:waypoint x="240" y="298" />
+        <di:waypoint x="250" y="298" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="262" y="790" width="120" height="24" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Expired_di" bpmnElement="Flow_Expired">
+        <di:waypoint x="380" y="908" />
+        <di:waypoint x="380" y="920" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="DataIn_VetMIS_di" bpmnElement="DataIn_VetMIS">
+        <di:waypoint x="585" y="500" />
+        <di:waypoint x="585" y="486" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="DataOut_Report_di" bpmnElement="DataOut_Report">
+        <di:waypoint x="950" y="313" />
+        <di:waypoint x="950" y="380" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="DataIn_Report_di" bpmnElement="DataIn_Report">
+        <di:waypoint x="950" y="430" />
+        <di:waypoint x="950" y="510" />
+        <di:waypoint x="820" y="510" />
+        <di:waypoint x="820" y="730" />
+        <di:waypoint x="620" y="730" />
+        <di:waypoint x="620" y="715" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>
