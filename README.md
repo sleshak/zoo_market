@@ -146,68 +146,9 @@
 
 ## UML-диаграмма
 
-```plantuml
-@startuml
-left to right direction
+**Исходный код диаграммы:** [UML-code.txt](UML-code.txt)
 
-actor "Покупатель" as Buyer
-actor "Заводчик" as Breeder
-
-rectangle "Внешние системы" {
-  actor "Банк" as Bank <<Application>>
-  actor "Курьерская служба" as Courier <<Application>>
-  actor "Фонд / приют" as Fund <<Application>>
-  actor "Специалист" as Specialist <<Human>>
-  actor "МИС Ветклиники" as MIS <<Application>>
-}
-
-rectangle "Маркетплейс «Зоология»" {
-  usecase "Просмотр каталога и поиск" as UC1
-  usecase "Избранное" as UC2
-  usecase "Корзина и онлайн-оплата" as UC3
-  usecase "Самовывоз" as UC4
-  usecase "Доставка курьером" as UC5
-  usecase "Донат в приют" as UC6
-  usecase "Разместить объявление\nо продаже животного" as UC7
-  usecase "Запись в ветклинику" as UC8
-  usecase "Запись на услугу\n(стрижка, передержка, выгул)" as UC9
-  usecase "Лояльность и бонусы" as UC10
-  usecase "Рекомендации" as UC11
-  usecase "Уведомления push / email" as UC12
-}
-
-Buyer --> UC1
-Buyer --> UC2
-Buyer --> UC3
-Buyer --> UC6
-Buyer --> UC8
-Buyer --> UC9
-Buyer --> UC10
-
-Breeder --> UC7
-Breeder --> UC10
-
-UC1 ..> UC11 : <<include>>
-UC2 ..> UC1 : <<extend>>
-UC3 ..> UC4 : <<extend>>
-UC3 ..> UC5 : <<extend>>
-UC3 ..> UC12 : <<include>>
-UC7 ..> UC12 : <<include>>
-
-UC3 --> Bank
-UC6 --> Bank
-UC6 --> Fund
-UC5 --> Courier
-UC8 --> MIS
-UC9 --> Specialist
-
-note bottom of UC3
-  «Купить кучу собак» из черновика — это не отдельный
-  сценарий, а просто корзина. Количество собак не ограничено.
-end note
-
-@enduml
-```
+![UML-диаграмма](UML-диаграмма.png)
 
 ---
 
