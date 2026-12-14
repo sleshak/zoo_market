@@ -1,0 +1,224 @@
+Table users {
+  id integer [primary key]
+  first_nm varchar [not null]
+  last_nm varchar [not null]
+  middle_nm varchar
+  birth_dt date
+  phone_num varchar [unique, not null]
+  email varchar [unique, not null]
+  created_at_dttm timestamp
+}
+
+Table products {
+  id integer [primary key]
+  title varchar [not null]
+  description varchar
+  product_img image
+  category_id integer [not null]
+  seller varchar [not null]
+  price integer [not null]
+  created_at_dttm timestamp
+}
+
+Table categories {
+  id integer [primary key]
+  name varchar [not null]
+  parent_id integer
+}
+
+Table stores {
+  id integer [primary key]
+  city varchar [not null]
+  address varchar [not null]
+  working_hours varchar
+  phone varchar
+}
+
+Table orders {
+  id integer [primary key]
+  user_id integer [not null]
+  price integer
+  receiving_method receiving_method
+  payment_method payment_method
+  status order_status
+  is_paid boolean
+  store_id integer
+  address varchar
+  tracking_number varchar
+  created_at_dttm timestamp
+}
+
+Table orders_x_products {
+  id integer [primary key]
+  order_id integer
+  product_id integer
+  quantity integer [not null]
+  price integer
+}
+
+Table comments {
+  id integer [primary key]
+  user_id integer [not null]
+  product_id integer [not null]
+  score integer(5)
+  text varchar
+  created_at_dttm timestamp
+}
+
+Table favorites {
+  id integer [primary key]
+  user_id integer [not null]
+  product_id integer [not null]
+}
+
+Table donations {
+  id integer [primary key]
+  user_id integer [not null]
+  shelter_id varchar [not null]
+  amount integer [not null]
+  is_monthly boolean
+  created_at_dttm timestamp
+}
+
+Table shelters {
+  id integer [primary key]
+  name varchar [not null]
+  description varchar
+  address varchar
+  phone varchar
+}
+
+Table bank_cards {
+  id integer [primary key]
+  user_id integer [not null]
+  card_brand varchar
+  card_last4 integer(4)
+}
+
+Table listings {
+  id integer [primary key]
+  breeder_id integer [not null]
+  animal_species varchar [not null]
+  breed varchar
+  price integer [not null]
+  description varchar
+  status listing_status
+  verdict varchar
+  created_at_dttm timestamp
+}
+
+Table listing_photos {
+  id integer [primary key]
+  listing_id integer [not null]
+  image product_img
+  is_main boolean
+}
+
+Table listing_checks {
+  id integer [primary key]
+  listing_id integer [not null]
+  check_code varchar [not null]
+  severity varchar
+  result varchar
+  created_at_dttm timestamp
+}
+
+Table servicer {
+  id integer [primary key]
+  name varchar [not null]
+  description varchar
+  address varchar
+  phone varchar
+}
+
+Table clinics {
+  id integer [primary key]
+  name varchar [not null]
+  address varchar
+  phone varchar
+  working_hours varchar
+}
+
+Table appointments {
+  id integer [primary key]
+  user_id integer [not null]
+  service_id varchar [not null]
+  clinic_id integer
+  slot_dttm timestamp [not null]
+  status appointment_status
+  created_at_dttm timestamp
+}
+
+Table loyalty_transactions {
+  id integer [primary key]
+  user_id integer [not null]
+  order_id integer
+  points integer [not null]
+  type varchar [not null]
+  created_at_dttm timestamp
+}
+
+Table user_actions {
+  id integer [primary key]
+  user_id integer [not null]
+  product_id integer
+  action_type varchar [not null]
+  created_at_dttm timestamp
+}
+
+enum receiving_method {
+  Пункт_выдачи
+  Курьер
+}
+
+enum payment_method {
+  Онлайн_оплата
+}
+
+enum order_status {
+  Создан
+  Ожидает_оплаты
+  Оплачен
+  В_пути
+  Доставлен
+  Получен
+  Отменён
+}
+
+enum listing_status {
+  На_проверке
+  Опубликовано
+  Нужна_доработка
+  Отклонено
+  Истекло
+}
+
+enum appointment_status {
+  Подтверждена
+  Отменена
+  Проведена
+}
+
+Ref: "orders"."user_id" ?> "users"."id"
+Ref: "orders"."store_id" ?> "stores"."id"
+Ref: "comments"."user_id" ?> "users"."id"
+Ref: "comments"."product_id" ?> "products"."id"
+Ref: "appointments"."user_id" ?> "users"."id"
+Ref: "appointments"."service_id" ?> "servicer"."id"
+Ref: "appointments"."clinic_id" ?> "clinics"."id"
+Ref: "favorites"."user_id" ?> "users"."id"
+Ref: "favorites"."product_id" ?> "products"."id"
+Ref: "donations"."user_id" ?> "users"."id"
+Ref: "donations"."shelter_id" ?> "shelters"."id"
+Ref: "bank_cards"."user_id" ?> "users"."id"
+Ref: "orders_x_products"."product_id" ?>? "products"."id"
+Ref: "orders_x_products"."order_id" ?>? "orders"."id"
+Ref: "products"."category_id" > "categories"."id"
+Ref: "categories"."parent_id" > "categories"."id"
+Ref: "listings"."breeder_id" > "users"."id"
+Ref: "listing_photos"."listing_id" > "listings"."id"
+Ref: "listing_checks"."listing_id" > "listings"."id"
+Ref: "loyalty_transactions"."user_id" > "users"."id"
+Ref: "loyalty_transactions"."order_id" > "orders"."id"
+Ref: "user_actions"."user_id" > "users"."id"
+Ref: "user_actions"."product_id" > "products"."id"

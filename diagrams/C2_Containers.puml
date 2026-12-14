@@ -1,0 +1,88 @@
+@startuml C2_Containers
+!includeurl https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/v2.11.0/C4_Container.puml
+
+LAYOUT_WITH_LEGEND()
+skinparam backgroundColor #FAFAFA
+skinparam shadowing false
+
+title <b>«Зоология» — C2: Containers</b>\n<size:11></size>
+
+Person(buyer, "Покупатель", "Пользуется сайтом и мобильным приложением")
+Person(staff, "Сотрудник магазина", "Работает с заказами самовывоза")
+Person(moderator, "Модератор", "Проверяет объявления о животных")
+
+System_Boundary(zoo, "«Зоология»") {
+    Container(web, "Веб-сайт", "React SPA", "Интерфейс покупателя:\nкаталог, корзина, запись на услуги")
+    Container(mobile, "Мобильное приложение", "React Native", "Тот же функционал\nна iOS/Android (фаза 2)")
+    Container(gateway, "API Gateway", "Nginx / Kong", "Точка входа, маршрутизация,\nавторизация по ролям")
+
+    Container(catalog, "Сервис каталога", "Backend", "Товары, категории, поиск,\nфильтры, избранное")
+    Container(orders, "Сервис заказов", "Backend", "Корзина, заказы, статусы,\nдонаты")
+    Container(payment, "Сервис оплаты", "Backend", "Платёжные сессии, вебхуки")
+    Container(profile, "Сервис профиля", "Backend", "Клиенты, телефоны, адреса,\nлояльность, бонусы")
+    Container(services, "Сервис записи", "Backend", "Запись в ветклиники\nи на услуги")
+    Container(listings, "Сервис объявлений", "Backend", "Объявления о продаже животных,\nавтопроверки и модерация")
+    Container(recs, "Сервис рекомендаций", "Backend", "Расчёт персональных подборок")
+    Container(notify_svc, "Сервис уведомлений", "Backend", "Push и email")
+    Container(delivery, "Сервис доставки", "Backend", "Интеграция с курьерской службой")
+
+    ContainerDb(db, "PostgreSQL", "PostgreSQL", "Клиенты, товары, заказы,\nзаписи, объявления")
+    ContainerDb(events, "Хранилище действий", "ClickHouse / PostgreSQL", "Лайки, просмотры,\nпокупки для рекомендаций")
+    ContainerDb(cache, "Кэш и сессии", "Redis", "Кэш каталога, сессии")
+}
+
+System_Ext(onec, "1С", "Накладные, документы, остатки")
+System_Ext(bank, "Платёжный шлюз", "Онлайн-оплата")
+System_Ext(courier, "Курьерская служба", "Доставка")
+System_Ext(notify_ext, "Push / Email-шлюз", "Канал уведомлений")
+System_Ext(mis, "МИС ветклиник", "Расписание приёмов")
+System_Ext(shelter, "Приюты", "Приём пожертвований")
+
+Rel(buyer, web, "Открывает сайт", "HTTPS")
+Rel(buyer, mobile, "Открывает приложение", "HTTPS")
+Rel(staff, web, "Работает с заказами", "HTTPS")
+Rel(moderator, web, "Модерирует объявления", "HTTPS")
+
+Rel(web, gateway, "Запросы к API", "HTTPS / JSON")
+Rel(mobile, gateway, "Запросы к API", "HTTPS / JSON")
+
+Rel(gateway, catalog, "Маршрутизация")
+Rel(gateway, orders, "Маршрутизация")
+Rel(gateway, payment, "Маршрутизация")
+Rel(gateway, profile, "Маршрутизация")
+Rel(gateway, services, "Маршрутизация")
+Rel(gateway, listings, "Маршрутизация")
+Rel(gateway, recs, "Маршрутизация")
+
+Rel(catalog, db, "Читает/пишет", "SQL")
+Rel(catalog, cache, "Кэширует", "Redis")
+Rel(catalog, onec, "Получает каталог и остатки", "API")
+
+Rel(orders, db, "Читает/пишет", "SQL")
+Rel(orders, payment, "Инициирует оплату")
+Rel(orders, delivery, "Передаёт заказ на доставку")
+Rel(orders, notify_svc, "Отправляет уведомления")
+Rel(orders, onec, "Отправляет документы", "API")
+
+Rel(payment, bank, "Создаёт платёжную сессию", "API")
+Rel(payment, orders, "Сообщает результат оплаты", "Webhook")
+
+Rel(profile, db, "Читает/пишет", "SQL")
+Rel(profile, cache, "Хранит сессии", "Redis")
+
+Rel(services, db, "Читает/пишет", "SQL")
+Rel(services, mis, "Бронирует слоты", "API")
+Rel(services, notify_svc, "Отправляет подтверждения")
+
+Rel(listings, db, "Читает/пишет", "SQL")
+Rel(listings, mis, "Проверяет документы\nо происхождении", "API")
+Rel(listings, notify_svc, "Отправляет решения\nпо объявлениям")
+
+Rel(recs, events, "Читает историю действий", "SQL")
+Rel(recs, db, "Читает товары", "SQL")
+Rel(catalog, events, "Пишет действия (просмотры)", "Асинхронно")
+
+Rel(notify_svc, notify_ext, "Отправляет push / email", "API")
+Rel(delivery, courier, "Создаёт доставку, получает трекинг", "API")
+
+@enduml
